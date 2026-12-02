@@ -11,8 +11,8 @@ Standard PHP Library (SPL) のファイル入出力用クラス SplFileObject �
 
 ## 環境
 
-* PHP 8.1以降
-* mbstring拡張
+* PHP 8.3以降（8.3 / 8.4 / 8.5 で動作確認）
+* ctype拡張, mbstring拡張
 
 ## 使い方
 

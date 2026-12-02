@@ -1,6 +1,6 @@
 <?php
 /**
- * Volcanus libraries for PHP 8.1~
+ * Volcanus libraries for PHP 8.3~
  *
  * @copyright k-holy <k.holy74@gmail.com>
  * @license The MIT License (MIT)
@@ -26,8 +26,8 @@ class CsvParser implements \ArrayAccess
 {
 
     const BOM_UTF8 = "\xEF\xBB\xBF";
-    const BOM_UTF16LE = "\xFE\xFF";
-    const BOM_UTF16BE = "\xFF\xFE";
+    const BOM_UTF16LE = "\xFF\xFE";
+    const BOM_UTF16BE = "\xFE\xFF";
     const ENCODING_UTF8 = 'utf-8';
     const ENCODING_UTF16LE = 'utf-16le';
     const ENCODING_UTF16BE = 'utf-16';
@@ -72,7 +72,7 @@ class CsvParser implements \ArrayAccess
         ]);
         if (!empty($configurations)) {
             foreach ($configurations as $name => $value) {
-                $this->config->offsetSet($name, $value);
+                $this->config($name, $value);
             }
         }
         return $this;
@@ -110,7 +110,8 @@ class CsvParser implements \ArrayAccess
                                     sprintf('The config parameter "%s" only accepts string.', $name)
                                 );
                             }
-                            if (strlen($value) > 1) {
+                            // 区切り文字・囲み文字が空の場合は解析できないため、1文字のみ許可する
+                            if (strlen($value) > 1 || ($name !== 'escape' && strlen($value) === 0)) {
                                 throw new \InvalidArgumentException(
                                     sprintf('The config parameter "%s" accepts one character.', $name)
                                 );
@@ -126,7 +127,7 @@ class CsvParser implements \ArrayAccess
                             break;
                         case 'sanitizing':
                         case 'eraseBom':
-                            if (!is_bool($value) && !is_int($value) && !ctype_digit($value)) {
+                            if (!is_bool($value) && !is_int($value) && (!is_string($value) || !ctype_digit($value))) {
                                 throw new \InvalidArgumentException(
                                     sprintf('The config parameter "%s" only accepts bool.', $name));
                             }
@@ -163,7 +164,7 @@ class CsvParser implements \ArrayAccess
         $inputEncoding = $this->config->offsetGet('inputEncoding');
         if (strlen($this->buffer) === 0 && $this->config->offsetGet('eraseBom')) {
             $bom = null;
-            switch (strtolower($inputEncoding)) {
+            switch (strtolower((string)$inputEncoding)) {
                 case self::ENCODING_UTF8:
                     $bom = self::BOM_UTF8;
                     break;
@@ -171,11 +172,12 @@ class CsvParser implements \ArrayAccess
                     $bom = self::BOM_UTF16LE;
                     break;
                 case self::ENCODING_UTF16BE:
+                case 'utf-16be':
                     $bom = self::BOM_UTF16BE;
                     break;
             }
-            if ($bom !== null) {
-                $line = preg_replace(sprintf('/^%s/', $bom), '', $line);
+            if ($bom !== null && str_starts_with($line, $bom)) {
+                $line = substr($line, strlen($bom));
             }
         }
         if (isset($outputEncoding)) {
@@ -233,28 +235,40 @@ class CsvParser implements \ArrayAccess
         }
 
         // 正規表現パターン簡略化のためデリミタを付与
-        $record = preg_replace('/(?:\x0D\x0A|[\x0D\x0A])?$/', $delimiter, $record);
+        $record .= $delimiter;
 
-        $delimiter_quoted = preg_quote($delimiter);
-        $enclosure_quoted = preg_quote($enclosure);
-        $escape_quoted = preg_quote($escape);
+        $delimiter_quoted = preg_quote($delimiter, '/');
+        $enclosure_quoted = preg_quote($enclosure, '/');
+        $escape_quoted = preg_quote($escape, '/');
 
-        preg_match_all(sprintf('/(%s[^%s]*(?:%s%s[^%s]*)*%s|[^%s]*)%s/',
-            $enclosure_quoted,
+        // エスケープ文字と囲み文字が同じ場合 (既定値) は、長大な入力でもバックトラックが
+        // 増大しないよう所有量指定子を利用する (従来のパターンと同じ結果になることを確認済み)
+        $possessive = ($escape === $enclosure) ? '+' : '';
+        $pattern = sprintf('/(%1$s[^%1$s]*%4$s(?:%2$s%1$s[^%1$s]*%4$s)*%4$s%1$s|[^%3$s]*+)%3$s/',
             $enclosure_quoted,
             $escape_quoted,
-            $enclosure_quoted,
-            $enclosure_quoted,
-            $enclosure_quoted,
             $delimiter_quoted,
-            $delimiter_quoted
-        ), $record, $matches);
+            $possessive
+        );
 
-        $field_pattern = sprintf('/^%s(.*)%s$/s', $enclosure_quoted, $enclosure_quoted);
+        $result = preg_match_all($pattern, $record, $matches);
+
+        if ($result === false) {
+            throw new \RuntimeException(
+                sprintf('The record could not be parsed. (%s)', preg_last_error_msg())
+            );
+        }
 
         $fields = [];
         foreach ($matches[1] as $value) {
-            $fields[] = str_replace($escape . $enclosure, $enclosure, preg_replace($field_pattern, '$1', $value));
+            // 囲み文字で囲まれたフィールドは囲み文字を除去する
+            // (従来の正規表現 /^E(.*)E$/s と同じく、閉じ囲み文字直後の末尾の改行1つは残す)
+            $tail = str_ends_with($value, $enclosure . "\n") ? "\n" : '';
+            $body = ($tail === '') ? $value : substr($value, 0, -1);
+            if (strlen($body) >= 2 && str_starts_with($body, $enclosure) && str_ends_with($body, $enclosure)) {
+                $value = substr($body, 1, -1) . $tail;
+            }
+            $fields[] = str_replace($escape . $enclosure, $enclosure, $value);
         }
 
         return $fields;
@@ -295,6 +309,9 @@ class CsvParser implements \ArrayAccess
      */
     public function offsetExists(mixed $offset): bool
     {
+        if (!is_string($offset)) {
+            return false;
+        }
         if (method_exists($this, 'get' . ucfirst($offset))) {
             return !is_null($this->{'get' . ucfirst($offset)}());
         }
@@ -309,6 +326,9 @@ class CsvParser implements \ArrayAccess
      */
     public function offsetGet(mixed $offset): mixed
     {
+        if (!is_string($offset)) {
+            throw new \InvalidArgumentException('The key must be a string.');
+        }
         if (method_exists($this, 'get' . ucfirst($offset))) {
             return $this->{'get' . ucfirst($offset)}();
         }
