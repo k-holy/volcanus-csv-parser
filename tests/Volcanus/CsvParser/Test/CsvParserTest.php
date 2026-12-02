@@ -1,6 +1,6 @@
 <?php
 /**
- * Volcanus libraries for PHP 8.1~
+ * Volcanus libraries for PHP 8.3~
  *
  * @copyright k-holy <k.holy74@gmail.com>
  * @license The MIT License (MIT)
@@ -206,7 +206,7 @@ class CsvParserTest extends TestCase
             'inputEncoding' => CsvParser::ENCODING_UTF16LE,
             'eraseBom' => true,
         ]);
-        $this->assertTrue($parser->parse("\xFE\xFF1,田中" . "\r\n"));
+        $this->assertTrue($parser->parse("\xFF\xFE1,田中" . "\r\n"));
         $this->assertEquals(['1', '田中'],
             $parser->convert($parser->getBuffer())
         );
@@ -218,10 +218,77 @@ class CsvParserTest extends TestCase
             'inputEncoding' => CsvParser::ENCODING_UTF16BE,
             'eraseBom' => true,
         ]);
-        $this->assertTrue($parser->parse("\xFF\xFE1,田中" . "\r\n"));
+        $this->assertTrue($parser->parse("\xFE\xFF1,田中" . "\r\n"));
         $this->assertEquals(['1', '田中'],
             $parser->convert($parser->getBuffer())
         );
+    }
+
+    public function testParseWithEraseBomUtf16beByEncodingName()
+    {
+        $parser = new CsvParser([
+            'inputEncoding' => 'UTF-16BE',
+            'eraseBom' => true,
+        ]);
+        $this->assertTrue($parser->parse("\xFE\xFF1,田中" . "\r\n"));
+        $this->assertEquals(['1', '田中'],
+            $parser->convert($parser->getBuffer())
+        );
+    }
+
+    public function testParseWithEraseBomWhenInputEncodingIsNotSet()
+    {
+        $parser = new CsvParser([
+            'eraseBom' => true,
+        ]);
+        $this->assertTrue($parser->parse("1,田中" . "\r\n"));
+        $this->assertEquals(['1', '田中'],
+            $parser->convert($parser->getBuffer())
+        );
+    }
+
+    public function testRaiseExceptionWhenSanitizingIsNotBoolOrIntOrDigit()
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $parser = new CsvParser();
+        $parser->config('sanitizing', 1.5);
+    }
+
+    public function testRaiseExceptionWhenDelimiterIsEmpty()
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $parser = new CsvParser();
+        $parser->config('delimiter', '');
+    }
+
+    public function testRaiseExceptionWhenEnclosureIsEmpty()
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $parser = new CsvParser();
+        $parser->config('enclosure', '');
+    }
+
+    public function testRaiseExceptionWhenConstructWithInvalidConfigParameter()
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new CsvParser([
+            'delimiter' => ',,',
+        ]);
+    }
+
+    public function testRaiseExceptionWhenConstructWithUndefinedConfigParameter()
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new CsvParser([
+            'undefined' => true,
+        ]);
+    }
+
+    public function testOffsetExistsReturnFalseWhenOffsetIsNotString()
+    {
+        $parser = new CsvParser();
+        $this->assertFalse(isset($parser[null]));
+        $this->assertFalse(isset($parser[0]));
     }
 
     public function testConvertReturnNullWhenEmptyLine()
@@ -316,6 +383,45 @@ class CsvParserTest extends TestCase
         $this->assertEquals(['1', '田中"'],
             $parser->convert('1' . "\t" . '"田中\\""')
         );
+    }
+
+    public function testConvertSlashSeparatedValues()
+    {
+        $parser = new CsvParser([
+            'delimiter' => '/',
+        ]);
+        $this->assertEquals(['1', '田中', '2024/01/01'],
+            $parser->convert('1/田中/"2024/01/01"' . "\r\n")
+        );
+    }
+
+    public function testConvertEmptyEscape()
+    {
+        $parser = new CsvParser([
+            'escape' => '',
+        ]);
+        $this->assertEquals(['1', '田中,山田'],
+            $parser->convert('1,"田中,山田"' . "\r\n")
+        );
+    }
+
+    public function testConvertLongNotClosedEnclosure()
+    {
+        $parser = new CsvParser();
+        $value = '"' . str_repeat('a', 1000000);
+        $this->assertEquals([$value],
+            $parser->convert($value . "\r\n")
+        );
+    }
+
+    public function testConvertManyEscapedEnclosures()
+    {
+        $parser = new CsvParser();
+        $fields = $parser->convert(str_repeat('"a""b",', 300000) . "\r\n");
+        $this->assertCount(300001, $fields);
+        $this->assertEquals('a"b', $fields[0]);
+        $this->assertEquals('a"b', $fields[299999]);
+        $this->assertEquals('', $fields[300000]);
     }
 
     public function testCsvParserWithSplFileObject()

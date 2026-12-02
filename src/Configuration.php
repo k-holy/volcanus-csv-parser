@@ -1,6 +1,6 @@
 <?php
 /**
- * Volcanus libraries for PHP 8.1~
+ * Volcanus libraries for PHP 8.3~
  *
  * @copyright k-holy <k.holy74@gmail.com>
  * @license The MIT License (MIT)
@@ -66,6 +66,9 @@ class Configuration implements \ArrayAccess, \IteratorAggregate, \Countable
      */
     public function offsetSet(mixed $offset, mixed $value): void
     {
+        if (!is_string($offset) && !is_int($offset)) {
+            throw new \InvalidArgumentException('The attribute name must be a string.');
+        }
         if (!array_key_exists($offset, $this->attributes)) {
             throw new \InvalidArgumentException(
                 sprintf('The attribute "%s" does not exists.', $offset));
@@ -81,6 +84,9 @@ class Configuration implements \ArrayAccess, \IteratorAggregate, \Countable
      */
     public function offsetGet(mixed $offset): mixed
     {
+        if (!is_string($offset) && !is_int($offset)) {
+            throw new \InvalidArgumentException('The attribute name must be a string.');
+        }
         if (!array_key_exists($offset, $this->attributes)) {
             throw new \InvalidArgumentException(
                 sprintf('The attribute "%s" does not exists.', $offset));
@@ -95,6 +101,9 @@ class Configuration implements \ArrayAccess, \IteratorAggregate, \Countable
      */
     public function offsetUnset(mixed $offset): void
     {
+        if (!is_string($offset) && !is_int($offset)) {
+            return;
+        }
         if (array_key_exists($offset, $this->attributes)) {
             $this->attributes[$offset] = null;
         }
@@ -108,6 +117,9 @@ class Configuration implements \ArrayAccess, \IteratorAggregate, \Countable
      */
     public function offsetExists(mixed $offset): bool
     {
+        if (!is_string($offset) && !is_int($offset)) {
+            return false;
+        }
         return isset($this->attributes[$offset]);
     }
 
